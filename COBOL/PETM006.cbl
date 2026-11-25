@@ -9,6 +9,7 @@
       *            delete a row in TBPET006                           *
       *   TBPET006 Fields depending on OPCODE                         *
       *   SUPPLIERID is optional: 0 means NULL (no supplier)          *
+      *   CHILDFRIENDLY is Y or N; spaces or LOW-VALUES mean N        *
       * Output:                                                       *
       *   RETURNCODE and REASONCODE                                   *
       *     00 00 = Success                                           *
@@ -19,6 +20,7 @@
       *     08 04 = Error: ANIMALTYPE required                        *
       *     08 05 = Error: ANIMALRACE required                        *
       *     08 06 = Error: ANIMALCOUNT required                       *
+      *     08 07 = Error: CHILDFRIENDLY must be Y or N               *
       *     08 11 = Error: INSERT of duplicate key                    *
       *     08 12 = Error: SQL error in INSERT                        *
       *     08 13 = Error: INSERT of non existing store or supplier   *
@@ -36,6 +38,7 @@
       * Date     Who What                                             *
       * -------- --- ------------------------------------------------ *
       * yy/mm/dd ii  description                                      *
+      * 26/11/25 BTK Added column CHILDFRIENDLY                       *
       *===============================================================*
 
        DATA DIVISION.
@@ -180,6 +183,20 @@
                       INFOMESSAGE OF W-LPETM006
               END-IF
 
+              IF CHILDFRIENDLY OF W-LPETM006 = SPACES
+              OR CHILDFRIENDLY OF W-LPETM006 = LOW-VALUES
+                 MOVE N'N' TO CHILDFRIENDLY OF W-LPETM006
+              END-IF
+
+              IF  RETURNCODE OF W-LPETM006 = N'00'
+              AND CHILDFRIENDLY OF W-LPETM006 NOT = N'Y'
+              AND CHILDFRIENDLY OF W-LPETM006 NOT = N'N'
+                 MOVE N'08' TO RETURNCODE OF W-LPETM006
+                 MOVE N'07' TO REASONCODE OF W-LPETM006
+                 MOVE N'CHILDFRIENDLY must be Y or N' TO
+                      INFOMESSAGE OF W-LPETM006
+              END-IF
+
               IF CREATEDBY OF W-LPETM006 = SPACES
               OR CREATEDBY OF W-LPETM006 = LOW-VALUES
               OR UPDATEDBY OF W-LPETM006 = SPACES
@@ -246,6 +263,7 @@
                       ANIMALGENDER,
                       ANIMALAGE,
                       ANIMALCOUNT,
+                      CHILDFRIENDLY,
                       CREATEDBY,
                       CREATEDDATE,
                       UPDATEDBY,
@@ -259,6 +277,7 @@
                      :DCLTBPET006.ANIMALGENDER,
                      :DCLTBPET006.ANIMALAGE,
                      :DCLTBPET006.ANIMALCOUNT,
+                     :DCLTBPET006.CHILDFRIENDLY,
                      :DCLTBPET006.CREATEDBY,
                      CURRENT TIMESTAMP,
                      :DCLTBPET006.UPDATEDBY,
@@ -319,6 +338,7 @@
                      ANIMALGENDER,
                      ANIMALAGE,
                      ANIMALCOUNT,
+                     CHILDFRIENDLY,
                      CREATEDBY,
                      CREATEDDATE,
                      UPDATEDBY,
@@ -333,6 +353,7 @@
                      :DCLTBPET006.ANIMALGENDER,
                      :DCLTBPET006.ANIMALAGE,
                      :DCLTBPET006.ANIMALCOUNT,
+                     :DCLTBPET006.CHILDFRIENDLY,
                      :DCLTBPET006.CREATEDBY,
                      :DCLTBPET006.CREATEDDATE,
                      :DCLTBPET006.UPDATEDBY,
@@ -371,6 +392,8 @@
                    ANIMALAGE    OF W-LPETM006
               MOVE ANIMALCOUNT  OF DCLTBPET006 TO
                    ANIMALCOUNT  OF W-LPETM006
+              MOVE CHILDFRIENDLY OF DCLTBPET006 TO
+                   CHILDFRIENDLY OF W-LPETM006
               MOVE CREATEDBY    OF DCLTBPET006 TO
                    CREATEDBY    OF W-LPETM006
               MOVE CREATEDDATE  OF DCLTBPET006 TO
@@ -420,6 +443,7 @@
                      ANIMALGENDER = :DCLTBPET006.ANIMALGENDER,
                      ANIMALAGE    = :DCLTBPET006.ANIMALAGE,
                      ANIMALCOUNT  = :DCLTBPET006.ANIMALCOUNT,
+                     CHILDFRIENDLY = :DCLTBPET006.CHILDFRIENDLY,
                      UPDATEDBY    = :DCLTBPET006.UPDATEDBY,
                      UPDATEDDATE  = CURRENT TIMESTAMP
                WHERE ANIMALID = :DCLTBPET006.ANIMALID
@@ -516,6 +540,8 @@
                 ANIMALGENDER OF DCLTBPET006
            MOVE ANIMALAGE    OF W-LPETM006 TO ANIMALAGE   OF DCLTBPET006
            MOVE ANIMALCOUNT  OF W-LPETM006 TO ANIMALCOUNT OF DCLTBPET006
+           MOVE CHILDFRIENDLY OF W-LPETM006 TO
+                CHILDFRIENDLY OF DCLTBPET006
            MOVE CREATEDBY    OF W-LPETM006 TO CREATEDBY   OF DCLTBPET006
            MOVE FUNCTION DISPLAY-OF(CREATEDDATE OF W-LPETM006) TO
               CREATEDDATE OF DCLTBPET006

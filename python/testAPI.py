@@ -1,36 +1,22 @@
-import base64
-import requests
+# CRUD walk-through of the petshop API.
+#
+# python testAPI.py [target] [--list] [--debug]
+#   Host and sign-in come from runtimeTargets.yaml (runtimeTarget.py). With
+#   auth: password the token comes from the API's own /token.
 import json
+import runtimeTarget
 
-from getpass import getpass
 from Globals import Globals
 from MyRequests import MyRequests
-from pathlib import Path
 
-Globals.myHost = "https://t01.yinhdisv.nl:8081"
-#Globals.myHost = "https://mainframeyin:8092"
-Globals.myAuthHost = "https://login.microsoftonline.com/d7c088c2-6aa0-4e91-bbba-6d611f3c1bf1/oauth2/v2.0/token"
-Globals.myBasepath = ""
-#Globals.myCreds = ('YBTKS','')
-with open(f"{Path.home()}/.creds", "r") as credfile:
-    Globals.myCreds = json.load(credfile)
-Globals.pathPrefix = "/petshop/API/v1"
-Globals.s = requests.sessions.Session()
-Globals.myDebug = 1
+parser = runtimeTarget.argParser("CRUD walk-through of the petshop API")
+args = parser.parse_args()
 
-if isinstance(Globals.myCreds, tuple):
-    if Globals.myCreds[0] == '':
-        userid = input("Give your userid: ")
-        Globals.myCreds = (userid,'')
+target = runtimeTarget.useTarget(args, "/petshop/API/v1")
 
-    if Globals.myCreds[1] == '':
-        passwd = getpass("Give your password: ")
-        Globals.myCreds = (Globals.myCreds[0], passwd)
+print(f"Testing against {target['name']} ({target['host']})")
 
-#print("Getting bearer token")
-
-MyRequests.getBearerToken(Globals.myAuthHost)
-#MyRequests.getBearerToken(f"{Globals.pathPrefix}/token")
+runtimeTarget.signIn(target, f"{Globals.pathPrefix}/token")
 
 def doStuff():
     storeID = 0
@@ -166,6 +152,7 @@ def doStuff():
             newAnimal["animalGender"] = "M"
             newAnimal["animalAge"] = 4
             newAnimal["animalCount"] = 1
+            newAnimal["childFriendly"] = "Y"
 
             resppost = MyRequests.post(f"{Globals.pathPrefix}/animals", newAnimal)
 

@@ -3,7 +3,8 @@
 
 The CSV columns are
     storeCode, supplierCode, animalType, animalRace, animalName,
-    animalGender, animalAge, animalCount, createdBy, updatedBy
+    animalGender, animalAge, animalCount, childFriendly, createdBy, updatedBy
+childFriendly is Y or N.
 STOREID and SUPPLIERID are looked up via STORECODE and SUPPLIERCODE, so load
 the stores and suppliers first. supplierCode is optional: empty means no
 supplier (bred in the store), SUPPLIERID NULL. A warning is given when the
@@ -23,7 +24,7 @@ SCRIPT = "genAnimals.py"
 FIELDS = [Field("storeCode"), Field("supplierCode", required=False),
           Field("animalType"), Field("animalRace"), Field("animalName", maxlen=255),
           Field("animalGender", maxlen=1), Field("animalAge", "int", minimum=0),
-          Field("animalCount", "int", minimum=1)]
+          Field("animalCount", "int", minimum=1), Field("childFriendly", maxlen=1)]
 KEY = ["storeCode", "animalType", "animalRace", "animalName"]
 LOOKUPS = ["stores", "suppliers"]
 
@@ -32,6 +33,8 @@ def check(rows, where):
     for row in rows:
         if row["animalGender"] not in ("M", "F"):
             raise ValueError(f"{where} line {row['lineno']}: animalGender must be M or F")
+        if row["childFriendly"] not in ("Y", "N"):
+            raise ValueError(f"{where} line {row['lineno']}: childFriendly must be Y or N")
     warnUnknown(rows, where, "storeCode", "stores", "store")
     warnUnknown(rows, where, "supplierCode", "suppliers", "supplier")
     links = {(r["storeCode"], r["supplierCode"]) for r in csvRows("storesuppl")}
@@ -54,10 +57,10 @@ def build(row, tables):
     return (f"Animal {row['animalName']} ({row['animalType']}/{row['animalRace']})"
             f" in store {row['storeCode']}",
             ["STOREID", "SUPPLIERID", "ANIMALTYPE", "ANIMALRACE", "ANIMALNAME",
-             "ANIMALGENDER", "ANIMALAGE", "ANIMALCOUNT"],
+             "ANIMALGENDER", "ANIMALAGE", "ANIMALCOUNT", "CHILDFRIENDLY"],
             ["L1.STOREID", supplier, lit(row["animalType"]), lit(row["animalRace"]),
              lit(row["animalName"]), lit(row["animalGender"]), lit(row["animalAge"]),
-             lit(row["animalCount"])],
+             lit(row["animalCount"]), lit(row["childFriendly"])],
             froms, wheres)
 
 

@@ -12,12 +12,14 @@ class MyRequests:
             data["username"] = Globals.myCreds[0]
             data["password"] = Globals.myCreds[1]
             requrl = Globals.myHost + uri
-        else:
+        elif (type(Globals.myCreds) == dict):
             data["client_id"] = Globals.myCreds["client_id"]
             data["client_secret"] = Globals.myCreds["client_secret"]
             data["scope"] = Globals.myCreds["scope"]
             data["grant_type"] = Globals.myCreds["grant_type"]
             requrl = Globals.uri
+        else:
+            requrl = Globals.myHost + uri
 
         if Globals.myDebug > 0:
             print("POST " + requrl)
@@ -64,7 +66,7 @@ class MyRequests:
                     else:
                         resp = Globals.s.request(method, requrl, headers=headers)
 
-                if resp.status_code < 400 or resp.status_code >= 500 or i > 0:
+                if resp.status_code < 400 or resp.status_code >= 500 or resp.status_code == 404 or i > 0:
                     break
                 else:
                     if Globals.myDebug > 0:

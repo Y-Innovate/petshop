@@ -9,6 +9,7 @@
       * Date     Who What                                             *
       * -------- --- ------------------------------------------------ *
       * yy/mm/dd ii  description                                      *
+      * 26/11/25 BTK Added field CHILDFRIENDLY                        *
       *===============================================================*
 
        DATA DIVISION.
@@ -357,6 +358,18 @@
                  END-IF
               END-IF
 
+              IF   CHILDFRL OF W-PETB06I = 0
+              OR  (CHILDFRI OF W-PETB06I NOT = 'Y'
+              AND  CHILDFRI OF W-PETB06I NOT = 'N')
+                 MOVE C-ATTR-UNPROT-BRT-MDT TO CHILDFRF OF W-PETB06I
+                 IF SW-INPUT-OK
+                    MOVE -1 TO CHILDFRL OF W-PETB06I
+                    MOVE 'INVALID CHILDFRIENDLY' TO
+                         ERRMSGO OF W-PETB06O
+                    SET SW-INPUT-ERROR TO TRUE
+                 END-IF
+              END-IF
+
               IF ANIMLAGL OF W-PETB06I = 0
               OR ANIMLAGI OF W-PETB06I = ZEROS
                  MOVE C-ATTR-UNPROT-BRT-MDT TO ANIMLAGF OF W-PETB06I
@@ -467,6 +480,14 @@
                    ANIMLGEI OF W-PETB06I
            END-IF
 
+           IF CHILDFRL OF PETB06I NOT = 0
+           OR CHILDFRF OF PETB06I > X'80'
+              MOVE CHILDFRL OF PETB06I TO CHILDFRL OF W-PETB06I
+              MOVE CHILDFRF OF PETB06I TO CHILDFRF OF W-PETB06I
+              MOVE FUNCTION UPPER-CASE(CHILDFRI OF PETB06I) TO
+                   CHILDFRI OF W-PETB06I
+           END-IF
+
            IF ANIMLAGL OF PETB06I NOT = 0
            OR ANIMLAGF OF PETB06I > X'80'
               MOVE ANIMLAGL OF PETB06I TO ANIMLAGL OF W-PETB06I
@@ -523,6 +544,9 @@
            SET W-IE-POINTER TO ADDRESS OF ANIMLGEL OF W-PETB06I
            PERFORM R800-INPUT-EDIT
 
+           SET W-IE-POINTER TO ADDRESS OF CHILDFRL OF W-PETB06I
+           PERFORM R800-INPUT-EDIT
+
            SET W-IE-POINTER TO ADDRESS OF ANIMLAGL OF W-PETB06I
            PERFORM R800-INPUT-EDIT
            IF ANIMLAGL OF W-PETB06I > 0
@@ -577,6 +601,7 @@
                  MOVE 0 TO SUPPLIERID OF W-LPETM006
               END-IF
               MOVE ANIMLGEI OF W-PETB06I TO ANIMALGENDER OF W-LPETM006
+              MOVE CHILDFRI OF W-PETB06I TO CHILDFRIENDLY OF W-LPETM006
               MOVE ANIMLAGI OF W-PETB06I TO W-ANIMALAGE
               MOVE W-ANIMALAGE TO ANIMALAGE OF W-LPETM006
               MOVE ANIMLCOI OF W-PETB06I TO W-ANIMALCOUNT
@@ -625,6 +650,9 @@
                  MOVE FUNCTION DISPLAY-OF(ANIMALGENDER OF W-LPETM006) TO
                       ANIMLGEI OF W-PETB06I
                  MOVE 1 TO ANIMLGEL OF W-PETB06I
+                 MOVE FUNCTION DISPLAY-OF(CHILDFRIENDLY OF W-LPETM006)
+                      TO CHILDFRI OF W-PETB06I
+                 MOVE 1 TO CHILDFRL OF W-PETB06I
                  MOVE ANIMALAGE OF W-LPETM006 TO W-ANIMALAGE
                  MOVE W-ANIMALAGE TO ANIMLAGI OF W-PETB06I
                  MOVE 8           TO ANIMLAGL OF W-PETB06I
@@ -658,6 +686,8 @@
                  MOVE 0          TO ANIMLNML OF W-PETB06I
                  MOVE LOW-VALUES TO ANIMLGEI OF W-PETB06I
                  MOVE 0          TO ANIMLGEL OF W-PETB06I
+                 MOVE LOW-VALUES TO CHILDFRI OF W-PETB06I
+                 MOVE 0          TO CHILDFRL OF W-PETB06I
                  MOVE LOW-VALUES TO ANIMLAGI OF W-PETB06I
                  MOVE 0          TO ANIMLAGL OF W-PETB06I
                  MOVE LOW-VALUES TO ANIMLCOI OF W-PETB06I

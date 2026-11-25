@@ -1,75 +1,109 @@
-import os
-import requests
+# Uploads ui/ to the /petshop folder of LWW's file system, through the LWW
+# Admin API.
+#
+# python uploadui2.py [target] [--list] [--debug] [--keep] [--dry-run]
+#   Creates /petshop (folder ID PETSHOP_FOLDER_ID) if it doesn't exist yet,
+#   then creates the folders and sends the files of ui/ that are new or
+#   changed: committed files whose git hash differs from the "custom" field
+#   on LWW, and files that are added, changed or untracked in the working
+#   tree. Then each folder on LWW is made to match the local one: files on
+#   LWW that aren't in the local folder are deleted. That removes deleted
+#   files, also when the deletion is committed already, and the hashed files
+#   of earlier frontend builds in assets/, also builds that were never
+#   committed. Subfolders on LWW that aren't here are reported, not deleted,
+#   and so are the files of KEEP_ON_LWW and of the target's "keep:" list in
+#   runtimeTargets.yaml: files that belong on LWW but not in git, such as
+#   the single sign-on configuration.
+#   Host and sign-in come from runtimeTargets.yaml (runtimeTarget.py).
+#
+# Options:
+#   --keep      don't delete files on LWW that aren't in ui/
+#   --dry-run   only show what would be created, sent and deleted
+#
+# A hidden file .<name> next to the file or folder <name> overrules fields of
+# the payload: "newFile:" for files, "newFolder:" for folders. The files in
+# ui/API/v1 are placeholders, one per API path.
 import base64
 import json
+import os
 import re
-import yaml
-import sys
 import subprocess
+import sys
+import yaml
+import runtimeTarget
 
-from getpass import getpass
-from pathlib import Path
 from Globals import Globals
 from MyRequests import MyRequests
-from pathlib import Path
 
-Globals.myHost = "https://t01.yinhdisv.nl:8081"
-#Globals.myHost = "https://mainframeyin:8092"
-Globals.myAuthHost = "https://login.microsoftonline.com/d7c088c2-6aa0-4e91-bbba-6d611f3c1bf1/oauth2/v2.0/token"
-Globals.myBasepath = ""
-#Globals.myCreds = ('YBTKS','')
-with open(f"{Path.home()}/.creds", "r") as credfile:
-    Globals.myCreds = json.load(credfile)
-Globals.myDebug = 0
-Globals.s = requests.sessions.Session()
+parser = runtimeTarget.argParser("Upload ui/ to the /petshop folder of an LWWAPI server")
+parser.add_argument("-k", "--keep", action="store_true", help="don't delete files on LWW that aren't in ui/")
+parser.add_argument("-n", "--dry-run", action="store_true", help="only show what would be created, sent and deleted")
+args = parser.parse_args()
 
-if isinstance(Globals.myCreds, tuple):
-    if Globals.myCreds[0] == '':
-        userid = input("Give your userid: ")
-        Globals.myCreds = (userid,'')
+target = runtimeTarget.useTarget(args, "/LWWAPI/API")
 
-    if Globals.myCreds[1] == '':
-        passwd = getpass("Give your password: ")
-        Globals.myCreds = (Globals.myCreds[0], passwd)
+print(f"Uploading to {target['name']} ({target['host']}){' - dry run, nothing changes' if args.dry_run else ''}")
 
-#print("Getting bearer token")
+runtimeTarget.signIn(target)
 
-MyRequests.getBearerToken(Globals.myAuthHost)
-#MyRequests.getBearerToken("/LWWAPI/API/token")
+# The /petshop folder in the root of LWW's file system
+PETSHOP_FOLDER_ID = "PE000000"
+PETSHOP_FOLDER_NAME = "petshop"
+PETSHOP_DEFAULT_TRAN = "PE01"
+# Fixed IDs from the .<name> files in ui/: index.html is the page /petshop/
+# shows, redirect_to_login.html the page for users who aren't signed in
+PETSHOP_DEFAULT_PAGE_ID = "PE000001"       # ui/.index.html
+PETSHOP_LOGIN_REDIRECT_ID = "PE000005"     # ui/.redirect_to_login.html
+# Files that live on LWW only and are never deleted by the upload, although
+# ui/ doesn't have them: they hold settings that stay out of git. More per
+# target with "keep:" (a list of paths like these) in runtimeTargets.yaml.
+KEEP_ON_LWW = {
+    f"/{PETSHOP_FOLDER_NAME}/sso_config.json",  # LWW's single sign-on (Entra) configuration
+} | set(target.get("keep") or [])
 
-dir = "/home/bobby/Y-Innovate/software/git/petshop/v1/petshop-backend/ui"
+dir = str(runtimeTarget.scriptDir.parent / "ui")
 
-os.chdir(dir)
+mediaTypes = {
+    "js": "text/javascript",
+    "jsx": "text/javascript",
+    "png": "image/png",
+    "md": "text/markdown",
+    "json": "application/json",
+    "gif": "image/gif",
+    "css": "text/css",
+    "less": "text/css",
+    "html": "text/html",
+    "svg": "image/svg+xml",
+    "woff2": "font/woff2",
+}
 
-threesix = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+def runGit(cmdline):
+    rslt = subprocess.run([cmdline], shell=True, cwd=dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-nr = 2592
+    if rslt.returncode:
+        print(rslt.stdout)
+        print(rslt.stderr)
+        sys.exit(f"{cmdline} returned {rslt.returncode}")
 
-def nextFileId():
-    global nr
-    global threesix
+    return rslt.stdout.decode(encoding='utf-8').splitlines()
 
-    nr = nr + 1
+def checkResponse(resp, allowed=()):
+    if resp.status_code >= 400 and resp.status_code not in allowed:
+        raise Exception(f"status code {resp.status_code} {resp.text}")
 
-    a, b = divmod(nr, 1296)
+    if Globals.myDebug > 0:
+        print(f"{resp.status_code} {resp.text}")
 
-    letter1 = threesix[a]
-
-    c, d = divmod(b, 36)
-
-    letter2 = threesix[c]
-
-    letter3 = threesix[d]
-
-    return f"PTSHP{letter1}{letter2}{letter3}"
+def lwwPath(someDir):
+    # The path on LWW of a local folder: ui/API/v1 is /petshop/API/v1
+    return f"/{PETSHOP_FOLDER_NAME}{someDir[len(dir):]}"
 
 def applyOverrides(data, path, key):
-    # A hidden file .<name> next to the file or folder <name> overrules fields of the payload,
-    # e.g. "newFile:" for files and "newFolder:" for folders
+    # A hidden file .<name> next to the file or folder <name> overrules fields of the payload
     overrideFileName = os.path.join(os.path.dirname(path), f".{os.path.basename(path)}")
 
     if (os.path.isfile(overrideFileName)):
-        with open(overrideFileName,'r') as overrideFile:
+        with open(overrideFileName, 'r') as overrideFile:
             overrides = yaml.safe_load(overrideFile)
 
         if overrides and key in overrides and overrides[key]:
@@ -85,15 +119,7 @@ def overrideChanged(relpath):
 
     return overrideRelpath in workingTreeUpdates or overrideRelpath in workingTreeDeletes
 
-def createDir(someDir, id, parentId, custom):
-    global dir
-
-    n = len(dir)
-
-    print(f"Create dir {someDir[n+1:]}")
-
-    x = re.search(".*\\/([^\\/]*)$", someDir)
-
+def folderData(someDir, id, parentId, custom):
     data = {}
     if not id:
         data['folderId'] = ""
@@ -102,114 +128,61 @@ def createDir(someDir, id, parentId, custom):
         data['folderId'] = id
         data['generateId'] = "N"
     data['parentFolderId'] = parentId
-    data['folderName'] = x.group(1)
-    data['path'] = f"/petshop/{someDir[n:]}"
+    data['folderName'] = os.path.basename(someDir)
+    data['path'] = lwwPath(someDir)
     data['custom'] = custom
 
     applyOverrides(data, someDir, 'newFolder')
 
-    if Globals.myDebug > 0:
-        print(f"{data['folderId']} {data['folderName']}")
+    return data
 
-    resppost = MyRequests.post("/LWWAPI/Admin/folders", data)
+def createDir(someDir, parentId, custom):
+    print(f"Create dir {someDir[len(dir)+1:]}")
 
-    if (resppost.status_code >= 400):
-        raise Exception('status code ' + str(resppost.status_code))
+    if args.dry_run:
+        return None
 
-    if Globals.myDebug > 0:
-        print(f"\n{resppost.status_code} {resppost.text}")
+    resppost = MyRequests.post("/LWWAPI/Admin/folders", folderData(someDir, None, parentId, custom))
+    checkResponse(resppost)
 
-    createdDir = json.loads(resppost.text)
-
-    return createdDir['folderId']
+    return json.loads(resppost.text)['folderId']
 
 def updateDir(someDir, id, parentId, custom):
-    global dir
+    print(f"Update dir {someDir[len(dir)+1:]}")
 
-    n = len(dir)
+    if args.dry_run:
+        return
 
-    print(f"Update dir {someDir[n+1:]}")
-
-    x = re.search(".*\\/([^\\/]*)$", someDir)
-
-    data = {}
-    data['folderId'] = id
-    data['parentFolderId'] = parentId
-    data['folderName'] = x.group(1)
-    data['path'] = f"/petshop/{someDir[n:]}"
-    data['generateId'] = "N"
-    data['custom'] = custom
-
-    applyOverrides(data, someDir, 'newFolder')
-
-    if Globals.myDebug > 0:
-        print(f"{data['folderId']} {data['folderName']}")
-
-    respput = MyRequests.put(f"/LWWAPI/Admin/folders/{data['folderId']}", data)
-
-    if (respput.status_code >= 400):
-        raise Exception('status code ' + str(respput.status_code))
-
-    if Globals.myDebug > 0:
-        print(f"\n{respput.status_code} {respput.text}")
+    respput = MyRequests.put(f"/LWWAPI/Admin/folders/{id}", folderData(someDir, id, parentId, custom))
+    checkResponse(respput)
 
 def uploadFile(f, id, parentId, custom, found):
-    global dir
-    global workingTreeUpdates
-
     _custom = custom
-    
+
     x = re.search("[^\\/]*\\.([^.]*)$", f)
 
     mediaType = "text/plain"
 
-    if x:
-        if (x.group(1) == "js" or x.group(1) == "jsx"):
-            mediaType = "text/javascript"
-        elif (x.group(1) == "png"):
-            mediaType = "image/png"
-        elif (x.group(1) == "md"):
-            mediaType = "text/markdown"
-        elif (x.group(1) == "json"):
-            mediaType = "application/json"
-        elif (x.group(1) == "gif"):
-            mediaType = "image/gif"
-        elif (x.group(1) == "css" or x.group(1) == "less"):
-            mediaType = "text/css"
-        elif (x.group(1) == "html"):
-            mediaType = "text/html"
-        elif (x.group(1) == "svg"):
-            mediaType = "image/svg+xml"
-        elif (x.group(1) == "woff2"):
-            mediaType = "font/woff2"
-        else:
-            mediaType = f"text/plain"
-    
-    x = re.search("(.*\\/)([^\\/]*)$", f)
+    if x and x.group(1) in mediaTypes:
+        mediaType = mediaTypes[x.group(1)]
 
-    relpath = x.group(1)[len(dir)+1:]
-    relpath = relpath + x.group(2)
+    relpath = f[len(dir)+1:]
+    fileName = os.path.basename(f)
 
     if relpath in workingTreeUpdates:
-        cmdline = f"git -C '{x.group(1)}' hash-object {x.group(2)}"
-
-        rsltGitHashObj = subprocess.run([cmdline], shell=True, cwd=x.group(1), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-        if rsltGitHashObj.returncode:
-            print(rsltGitHashObj.stdout)
-            print(rsltGitHashObj.stderr)
-            sys.exit(f"git hash-object returned {rsltGitHashObj.returncode}")
-
-        calculatedHash = rsltGitHashObj.stdout.decode(encoding='utf-8').splitlines()[0]
+        calculatedHash = runGit(f"git hash-object '{relpath}'")[0]
 
         if calculatedHash == found and not overrideChanged(relpath):
             return
-        else:
-            _custom = calculatedHash
+
+        _custom = calculatedHash
 
     print(f"Update file {id} {mediaType} {relpath} {_custom}")
 
-    with open(f,'rb') as file:
+    if args.dry_run:
+        return
+
+    with open(f, 'rb') as file:
         fileContents = file.read()
 
     fileContentsB64 = base64.b64encode(fileContents).decode("ascii")
@@ -223,7 +196,7 @@ def uploadFile(f, id, parentId, custom, found):
         newFile['generateId'] = "N"
     newFile['fileType'] = "W"
     newFile['folderId'] = parentId
-    newFile['fileName'] = x.group(2)
+    newFile['fileName'] = fileName
     newFile['mediaType'] = mediaType
     newFile['preventCache'] = "N"
     newFile['storeBinary'] = "Y"
@@ -232,237 +205,147 @@ def uploadFile(f, id, parentId, custom, found):
     applyOverrides(newFile, f, 'newFile')
 
     resppost = MyRequests.post("/LWWAPI/Admin/files", None, {'jsondata': (None, json.dumps(newFile)), 'contents': (None, fileContentsB64)})
-
-    if resppost.status_code >= 400:
-        raise Exception(f'status code {str(resppost.status_code)} {resppost.text}')
-
-    if Globals.myDebug > 0:
-        print(f"{resppost.status_code} {resppost.text}")
+    checkResponse(resppost)
 
 def deleteFile(id, fileName):
     print(f"Delete file {id} {fileName}")
 
+    if args.dry_run:
+        return
+
     respdelete = MyRequests.delete(f"/LWWAPI/Admin/files/{id}")
+    checkResponse(respdelete, (404,))
 
-    if respdelete.status_code >= 400 and respdelete.status_code != 404:
-        raise Exception(f'status code {str(respdelete.status_code)} {respdelete.text}')
-
-    if Globals.myDebug > 0:
-        print(f"{respdelete.status_code} {respdelete.text}")
-
-def doDir(someDir, parentId, folderHash):
-    global commitHash
-    global dir
-    global workingTreeUpdates
-    global workingTreeUpdatesDirs
-    global workingTreeDeletes
-    global workingTreeDeletesDirs
-    global neededDirs
-
-    respget = MyRequests.get(f"/LWWAPI/Admin/files?folderId={parentId}")
-
-    jsonresp = ""
-
-    if respget.status_code == 200:
-        jsonresp = respget.text
-    else:
-        if respget.status_code == 404:
-            jsonresp = '{"folderContents":[]}'
-        else:
-            raise Exception(f"{respget.status_code} {respget.text}")
-    
-    folderContents = json.loads(jsonresp)
-    
-    # List the folder from the committed tree, run from the content root so it also works for
-    # folders that were deleted from the working tree (their files still need deleting on the server).
-    relDir = someDir[len(dir)+1:]
-
-    if len(relDir) > 0:
-        cmdline = f"git -C '{dir}' ls-tree {commitHash} -- '{relDir}/'"
-    else:
-        cmdline = f"git -C '{dir}' ls-tree {commitHash}"
-
-    rsltGitLsTree = subprocess.run([cmdline], shell=True, cwd=dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-    if rsltGitLsTree.returncode:
-        print(rsltGitLsTree.stdout)
-        print(rsltGitLsTree.stderr)
-        sys.exit(f"git ls-tree returned {rsltGitLsTree.returncode}")
-
-    outGitLsTree = rsltGitLsTree.stdout.decode(encoding='utf-8').splitlines()
-
-    # ls-tree prints the names with the folder path in front; keep just the names
-    if len(relDir) > 0:
-        outGitLsTree = [l.replace(f"\t{relDir}/", "\t", 1) for l in outGitLsTree]
-
+def gitTree(relDir):
+    # Files and folders of relDir in the last commit; none if nothing is committed yet
     gitFiles = []
     gitFolders = []
 
-    for l in outGitLsTree:
+    if not commitHash:
+        return gitFiles, gitFolders
+
+    # ls-tree run from the content root also works for folders that were deleted
+    # from the working tree (their files still need deleting on the server)
+    if len(relDir) > 0:
+        lines = runGit(f"git ls-tree {commitHash} -- '{relDir}/'")
+        # ls-tree prints the names with the folder path in front; keep just the names
+        lines = [l.replace(f"\t{relDir}/", "\t", 1) for l in lines]
+    else:
+        lines = runGit(f"git ls-tree {commitHash}")
+
+    prefix = f"{relDir}/" if len(relDir) > 0 else ""
+
+    for l in lines:
         x = re.search("(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+(\\S*)", l)
 
         if not x:
-            print(l)
-            print(x)
-            raise Exception("error parsing ls-tree output")
+            raise Exception(f"error parsing ls-tree output: {l}")
 
         if x.group(2) == "blob":
-            relpath = someDir[len(dir)+1:]
-            if len(relpath) > 0:
-                relpath = relpath + "/"
-            relpath = relpath + x.group(4)
-            gitFiles.append({ "fileName": x.group(4), "hash": x.group(3), "relpath": relpath })
+            gitFiles.append({"fileName": x.group(4), "hash": x.group(3), "relpath": prefix + x.group(4)})
         elif x.group(2) == "tree":
-            subdir = someDir[len(dir)+1:]
-            if len(subdir) > 0:
-                subdir = subdir + "/"
-            subdir = subdir + x.group(4)
-            gitFolders.append({ "folderName": x.group(4), "hash": x.group(3), "dir": subdir })
+            gitFolders.append({"folderName": x.group(4), "hash": x.group(3), "dir": prefix + x.group(4)})
 
+    return gitFiles, gitFolders
+
+def doDir(someDir, parentId):
+    # parentId is None for a folder a dry run would have created
+    respget = MyRequests.get(f"/LWWAPI/Admin/files?folderId={parentId}") if parentId else None
+
+    if respget is None:
+        folderContents = []
+    elif respget.status_code == 200:
+        folderContents = json.loads(respget.text)['folderContents']
+    elif respget.status_code == 404:
+        folderContents = []
+    else:
+        raise Exception(f"{respget.status_code} {respget.text}")
+
+    relDir = someDir[len(dir)+1:]
+
+    gitFiles, gitFolders = gitTree(relDir)
+
+    # Folders that only exist in the working tree
     for neededDir in neededDirs:
-        x = neededDir.rfind("/")
+        if os.path.dirname(neededDir) == relDir:
+            folderName = os.path.basename(neededDir)
 
-        if x < 0:
-            folderName = neededDir
-            parentDir = dir
-        else:
-            folderName = neededDir[x+1:]
-            parentDir = f"{dir}/{neededDir[:x]}"
+            if not any(d['folderName'] == folderName for d in gitFolders):
+                gitFolders.append({"folderName": folderName, "hash": "", "dir": neededDir})
 
-        if parentDir == someDir:
-            found = False
-
-            for d in gitFolders:
-                if d['folderName'] == folderName:
-                    found = True
-                    break
-
-            if not found:
-                gitFolders.append({ "folderName": folderName, "hash": "", "dir": neededDir })
-
+    # Files that are new or changed in the working tree
     for n in range(0, len(workingTreeUpdates)):
         if someDir == workingTreeUpdatesDirs[n]:
-            x = workingTreeUpdates[n].rfind("/")
+            relpath = workingTreeUpdates[n]
 
-            if x < 0:
-                fileName = workingTreeUpdates[n]
-                relpath = fileName
-            else:
-                fileName = workingTreeUpdates[n][x+1:]
-                relpath = workingTreeUpdates[n]
-            
-            found = False
-
-            for f in gitFiles:
-                if fileName == f['fileName'] and relpath == f['relpath']:
-                    found = True
-            
-            if not found:
-                gitFiles.append({ "fileName": fileName, "hash": None, "relpath": relpath })
+            if not any(f['relpath'] == relpath for f in gitFiles):
+                gitFiles.append({"fileName": os.path.basename(relpath), "hash": None, "relpath": relpath})
 
     gitFiles = [f for f in gitFiles if f['relpath'] not in workingTreeDeletes]
 
     for f in gitFiles:
         if f['fileName'][0] != ".":
             found = None
-            for c in folderContents['folderContents']:
-                if c['fileType'] != 'subfolder':
-                    if c['fileName'] == f['fileName']:
-                        found = c['custom']
-                        f['fileId'] = c['fileId']
-                        break
-            
-            if not 'fileId' in f or f['hash'] != found or f['relpath'] in workingTreeUpdates or overrideChanged(f['relpath']):
-                if not 'fileId' in f:
-                    id = None
-                else:
-                    id = f['fileId']
 
-                uploadFile(f"{someDir}/{f['fileName']}", id, parentId, f['hash'], found)
-    
-    for n in range(0, len(workingTreeDeletes)):
-        if someDir == workingTreeDeletesDirs[n]:
-            relpath = workingTreeDeletes[n]
-
-            x = relpath.rfind("/")
-
-            if x < 0:
-                fileName = relpath
-            else:
-                fileName = relpath[x+1:]
-
-            for c in folderContents['folderContents']:
-                if c['fileType'] != 'subfolder' and c['fileName'] == fileName:
-                    deleteFile(c['fileId'], fileName)
+            for c in folderContents:
+                if c['fileType'] != 'subfolder' and c['fileName'] == f['fileName']:
+                    found = c['custom']
+                    f['fileId'] = c['fileId']
                     break
+
+            if not 'fileId' in f or f['hash'] != found or f['relpath'] in workingTreeUpdates or overrideChanged(f['relpath']):
+                uploadFile(f"{someDir}/{f['fileName']}", f.get('fileId'), parentId, f['hash'], found)
+
+    # Make the folder on LWW match the local one: delete the files that aren't
+    # here (any more). Git can't be asked for these: a deletion may be committed
+    # already, and the assets of a build that was never committed leave no
+    # trace in git when the next build removes them. A folder deleted here
+    # entirely has no local files, so all its files go.
+    localFiles = set()
+    localFolders = set()
+
+    if os.path.isdir(someDir):
+        for name in os.listdir(someDir):
+            if os.path.isdir(os.path.join(someDir, name)):
+                localFolders.add(name)
+            else:
+                localFiles.add(name)
+
+    for c in folderContents:
+        if c['fileType'] == 'subfolder':
+            if c['fileName'] not in localFolders and not any(d['folderName'] == c['fileName'] for d in gitFolders):
+                print(f"Not in ui, left alone: folder {lwwPath(someDir)}/{c['fileName']}")
+        elif c['fileName'] not in localFiles:
+            if f"{lwwPath(someDir)}/{c['fileName']}" in KEEP_ON_LWW:
+                if Globals.myDebug > 0:
+                    print(f"Kept, in KEEP_ON_LWW: {lwwPath(someDir)}/{c['fileName']}")
+            elif args.keep:
+                print(f"Not in ui, kept (--keep): {lwwPath(someDir)}/{c['fileName']}")
+            else:
+                deleteFile(c['fileId'], f"{lwwPath(someDir)}/{c['fileName']}")
 
     for d in gitFolders:
         if d['folderName'][0] != ".":
             found = None
-            for c in folderContents['folderContents']:
-                if c['fileType'] == 'subfolder':
-                    if c['fileName'] == d['folderName']:
-                        found = c['custom']
-                        d['folderId'] = c['fileId']
-                        break
-            
+
+            for c in folderContents:
+                if c['fileType'] == 'subfolder' and c['fileName'] == d['folderName']:
+                    found = c['custom']
+                    d['folderId'] = c['fileId']
+                    break
+
             if not 'folderId' in d:
-                id = None
+                id = createDir(f"{someDir}/{d['folderName']}", parentId, d['hash'])
 
-                id = createDir(f"{someDir}/{d['folderName']}", id, parentId, d['hash'])
-
-                doDir(f"{someDir}/{d['folderName']}", id, d['hash'])
+                doDir(f"{someDir}/{d['folderName']}", id)
             else:
-                print(d['dir'])
-
-                #if d['dir'] in neededDirs:
-                doDir(f"{someDir}/{d['folderName']}", d['folderId'], d['hash'])
+                doDir(f"{someDir}/{d['folderName']}", d['folderId'])
 
                 if d['hash'] != found or overrideChanged(d['dir']):
                     updateDir(f"{someDir}/{d['folderName']}", d['folderId'], parentId, d['hash'])
 
-
-cmdline = f"git log -n 1 --format='%T' -- ."
-
-rsltGitLog = subprocess.run([cmdline], shell=True, cwd=dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-if rsltGitLog.returncode:
-    print(rsltGitLog.stdout)
-    print(rsltGitLog.stderr)
-    sys.exit(f"git log returned {rsltGitLog.returncode}")
-
-outGitLog = rsltGitLog.stdout.decode(encoding='utf-8').splitlines()
-
-commitHash = outGitLog[0]
-
-# cmdline = "/bin/bash -c 'comm -23 <(git ls-files -o -m --exclude-standard | sort) <(git ls-files -d | sort)'"
-# --no-renames: a moved file must show up as deleted (old place) and added (new place), not as "R"
-cmdline = f"git -C '{dir}' status -s --no-renames -- ."
-
-rsltWorkTree = subprocess.run([cmdline], shell=True, cwd=dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-if rsltWorkTree.returncode:
-    print(rsltWorkTree.stdout)
-    print(rsltWorkTree.stderr)
-    sys.exit(f"ls-files returned {rsltWorkTree.returncode}")
-
-outWorkTree = rsltWorkTree.stdout.decode(encoding='utf-8').splitlines()
-
-workingTreeUpdates = []
-workingTreeDeletes = []
-
-for line in outWorkTree:
-    status = line[:2]
-    path = line[3:]
-
-    if "D" in status:
-        workingTreeDeletes.append(path)
-    elif "A" in status or "M" in status:
-        workingTreeUpdates.append(path)
-
-neededDirs = []
-
 def computeDirsList(paths):
+    # The local folder of each path; adds every folder on the way to neededDirs
     result = []
 
     for f in paths:
@@ -480,44 +363,79 @@ def computeDirsList(paths):
                 neededDirs.append(combinedParts)
 
         if (combinedParts == ""):
-            result.append(f"{dir}")
+            result.append(dir)
         else:
             result.append(f"{dir}/{combinedParts}")
 
     return result
 
+os.chdir(dir)
+
+# The tree of the last commit that touched ui/; empty if there is none yet
+outGitLog = runGit("git log -n 1 --format='%T' -- .")
+commitHash = outGitLog[0] if outGitLog else None
+
+# Paths relative to ui/. --no-renames: a moved file must show up as deleted
+# (old place) and added (new place). -uall: untracked files one by one, not their folder.
+outWorkTree = runGit("git status -s --no-renames -uall -- .")
+
+workingTreeUpdates = []
+workingTreeDeletes = []
+
+for line in outWorkTree:
+    status = line[:2]
+    path = line[3:].strip('"')
+
+    if "D" in status:
+        workingTreeDeletes.append(path)
+    elif "A" in status or "M" in status or status == "??":
+        workingTreeUpdates.append(path)
+
+neededDirs = []
+
 workingTreeUpdatesDirs = computeDirsList(workingTreeUpdates)
 workingTreeDeletesDirs = computeDirsList(workingTreeDeletes)
 
-#print(workingTreeUpdatesDirs)
-#print(workingTreeDeletesDirs)
-
-#print(neededDirs)
-
-respget = MyRequests.get(f"/LWWAPI/Admin/folders/PE000000")
-
-if respget.status_code == 404:
+def rootFolderData(withPages):
     data = {}
-    data['folderId'] = "PE000000"
-    data['parentFolderId'] = "ROOT"
-    data['folderName'] = "petshop"
-    data['path'] = f"/petshop"
+    data['folderId'] = PETSHOP_FOLDER_ID
     data['generateId'] = "N"
-    data['defaultTran'] = "PE01"
-    data['defaultWebpageId'] = "PE000001"
-    data['loginRedirectWebpageId'] = "PE000005"
+    data['parentFolderId'] = "ROOT"
+    data['folderName'] = PETSHOP_FOLDER_NAME
+    data['path'] = f"/{PETSHOP_FOLDER_NAME}"
+    data['defaultTran'] = PETSHOP_DEFAULT_TRAN
 
-    if Globals.myDebug > 0:
-        print(f"{data['folderId']} {data['folderName']}")
+    if withPages:
+        data['defaultWebpageId'] = PETSHOP_DEFAULT_PAGE_ID
+        data['loginRedirectWebpageId'] = PETSHOP_LOGIN_REDIRECT_ID
 
-    resppost = MyRequests.post("/LWWAPI/Admin/folders", data)
+    return data
 
-    if (resppost.status_code >= 400):
-        raise Exception('status code ' + str(resppost.status_code))
+respget = MyRequests.get(f"/LWWAPI/Admin/folders/{PETSHOP_FOLDER_ID}")
 
-    if Globals.myDebug > 0:
-        print(f"\n{resppost.status_code} {resppost.text}")
+if respget.status_code == 404 and args.dry_run:
+    sys.exit(f"/{PETSHOP_FOLDER_NAME} doesn't exist yet: a dry run has nothing to compare with")
+elif respget.status_code == 404:
+    print(f"Create dir /{PETSHOP_FOLDER_NAME}")
 
+    resppost = MyRequests.post("/LWWAPI/Admin/folders", rootFolderData(False))
+    checkResponse(resppost)
+else:
+    checkResponse(respget)
 
+doDir(dir, PETSHOP_FOLDER_ID)
 
-doDir(dir, "PE000000", "")
+# The default page and login redirect of /petshop can only point at
+# index.html and redirect_to_login.html once those exist on LWW, so they are
+# set after the upload: once, when the folder doesn't have them yet.
+if (os.path.isfile(os.path.join(dir, "index.html"))
+        and os.path.isfile(os.path.join(dir, "redirect_to_login.html"))
+        and not args.dry_run):
+    respget = MyRequests.get(f"/LWWAPI/Admin/folders/{PETSHOP_FOLDER_ID}")
+    checkResponse(respget)
+
+    if f'"{PETSHOP_DEFAULT_PAGE_ID}"' not in respget.text or f'"{PETSHOP_LOGIN_REDIRECT_ID}"' not in respget.text:
+        print(f"Set the default page of /{PETSHOP_FOLDER_NAME} to {PETSHOP_DEFAULT_PAGE_ID}, the login redirect to {PETSHOP_LOGIN_REDIRECT_ID}")
+
+        respput = MyRequests.put(f"/LWWAPI/Admin/folders/{PETSHOP_FOLDER_ID}", rootFolderData(True))
+        checkResponse(respput)

@@ -5,17 +5,19 @@
       * TBPET006 ANIMALS table.                                       *
       * ------------------------------------------------------------- *
       * Input:                                                        *
-      *   STOREID-FILTER (0 = no filter), SUPPLIERID-FILTER (0 = no        *
+      *   STOREID-FILTER (0 = no filter), SUPPLIERID-FILTER (0 = no    *
       *   filter), ANIMALTYPE-FILTER, ANIMALRACE-FILTER and           *
       *   ANIMALID-SINCE for pagination                               *
       * Output:                                                       *
       *   Up to 20 entries. A NULL SUPPLIERID is returned as 0.       *
+      *   CHILDFRIENDLY is returned as Y or N.                        *
       * ------------------------------------------------------------- *
       * Updates:                                                      *
       *                                                               *
       * Date     Who What                                             *
       * -------- --- ------------------------------------------------ *
       * yy/mm/dd ii  description                                      *
+      * 26/11/25 BTK Added column CHILDFRIENDLY                       *
       *===============================================================*
 
        DATA DIVISION.
@@ -113,6 +115,7 @@
                          ANIMALGENDER,
                          ANIMALAGE,
                          ANIMALCOUNT,
+                         CHILDFRIENDLY,
                          CREATEDBY,
                          CREATEDDATE,
                          UPDATEDBY,
@@ -199,6 +202,7 @@
                     :DCLTBPET006.ANIMALGENDER,
                     :DCLTBPET006.ANIMALAGE,
                     :DCLTBPET006.ANIMALCOUNT,
+                    :DCLTBPET006.CHILDFRIENDLY,
                     :DCLTBPET006.CREATEDBY,
                     :DCLTBPET006.CREATEDDATE,
                     :DCLTBPET006.UPDATEDBY,
@@ -244,6 +248,9 @@
                          ANIMAL-ENTRY-COUNT OF P-LPETM206)
                  MOVE ANIMALCOUNT OF DCLTBPET006 TO
                       ANIMALCOUNT OF P-LPETM206(
+                         ANIMAL-ENTRY-COUNT OF P-LPETM206)
+                 MOVE CHILDFRIENDLY OF DCLTBPET006 TO
+                      CHILDFRIENDLY OF P-LPETM206(
                          ANIMAL-ENTRY-COUNT OF P-LPETM206)
                  MOVE CREATEDBY OF DCLTBPET006 TO
                       CREATEDBY OF P-LPETM206(

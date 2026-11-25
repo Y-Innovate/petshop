@@ -69,6 +69,12 @@ ANIMLGE  DFHMDF POS=(11,17),LENGTH=1,INITIAL='_',                      *
                ATTRB=(UNPROT,NORM)
          DFHMDF POS=(11,19),LENGTH=1,INITIAL=' ',                      *
                ATTRB=(PROT,BRT,ASKIP)
+         DFHMDF POS=(11,30),LENGTH=14,INITIAL='CHILDFRIENDLY:',        *
+               ATTRB=(PROT,BRT)
+CHILDFR  DFHMDF POS=(11,45),LENGTH=1,INITIAL='_',                      *
+               ATTRB=(UNPROT,NORM)
+         DFHMDF POS=(11,47),LENGTH=1,INITIAL=' ',                      *
+               ATTRB=(PROT,BRT,ASKIP)
          DFHMDF POS=(12,3),LENGTH=13,INITIAL='ANIMALAGE:   ',          *
                ATTRB=(PROT,BRT)
 ANIMLAG  DFHMDF POS=(12,17),LENGTH=8,INITIAL='________',               *
