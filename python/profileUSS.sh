@@ -19,7 +19,8 @@ thisdir=$(dirname $0)
 cd $thisdir
 cd ..
 
-. /u/ybtks/venv/bin/activate
+# The Python venv with jinja2 and PyYAML: $PETSHOP_VENV, or else ~/venv
+. "${PETSHOP_VENV:-$HOME/venv}/bin/activate"
 
 python python/profileUSS.py $1 $2 $3
 

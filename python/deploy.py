@@ -1,4 +1,5 @@
 from jinja2 import Template
+import yaml
 from pathlib import Path
 import sys
 import os
@@ -21,7 +22,7 @@ version := {{ version }}
 env     := {{ env }}
 envl    := {{ envl }}
 srchlq  := {{ srchlq }}.{{ version }}
-tgthlq  := {{ tgthlq }}.{{ env }}
+tgthlq  := {{ tgthlq }}
 petdb   := {{ petdb }}
 gitdir  := {{ gitdir }}
 cicshlq := {{ cicshlq }}
@@ -37,11 +38,9 @@ data = {
     "target": "DEPLOY_ALL",
     "homedir": Path.home(),
     "srchlq": f"{os.getlogin()}.PETSHOP",
-    "tgthlq": "YINCIC.CPSM.T01.PET",
     "version": "V1",
     "env": "T01",
     "envl": "t01",
-    "petdb": "T01",
     "gitdir": os.getcwd(),
     "cicshlq": "CICS63",
     "zmake_file": zmake_file
@@ -52,6 +51,15 @@ if len(sys.argv) > 1:
 if len(sys.argv) > 2:
     data["env"] = sys.argv[2].upper()
     data["envl"] = sys.argv[2].lower()
+
+# Deployed to YINCIC.CPSM.<ENV>.PET.* (LOADLIB in envs/<env>.yaml must
+# match), packages bound with the DB2 qualifier PET<DB>,
+# DB from envs/<env>.yaml: T01, D1, D2
+data["tgthlq"] = f"YINCIC.CPSM.{data['env']}.PET"
+
+with open(f"envs/{data['envl']}.yaml", "r") as envfile:
+    envvalues = yaml.safe_load(envfile)
+data["petdb"] = envvalues["DB"]
 
 jcl = jcl_template.render(data)
 

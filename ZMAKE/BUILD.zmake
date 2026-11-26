@@ -173,7 +173,12 @@ $(objbmstgts) : $(bmslib)($%)
 -    rm /tmp/$%.cpy.037
 
 #* Compile COBOL DB2 source
-$(objcbldb2tgts) : $(cbllib)($%)
+#* Prereqs of the COBOL compiles include the copybooks the source
+#* uses, found by CPYDEPS (nested COPY and EXEC SQL INCLUDE included).
+#* The BMS map copybooks PETB0x aren't in COPY/, so CPYDEPS leaves
+#* them out.
+$(objcbldb2tgts) : $(cbllib)($%) +
+    ${function CPYDEPS,$(cbldir)/$%.cbl $(cpydir) $(cpylib)}
 - CALL COBOL6 SYSIN($(cbllib)($%)) SYSLIN($(objlib)($%))+
 -             SYSLIB($(syslib_cbl)) SYSPRINT($(cbllstlib)($%))+
 -             SYSOPTF($(optlib)(DB2)) DBRMLIB($(dbrmlib)($%))+
@@ -183,7 +188,8 @@ $(objcbldb2tgts) : $(cbllib)($%)
 - CALL TOUCHMEM DATASET($(cbllstlib)($%))
 
 #* Compile COBOL CICS source
-$(objcblcicstgts) : $(cbllib)($%)
+$(objcblcicstgts) : $(cbllib)($%) +
+    ${function CPYDEPS,$(cbldir)/$%.cbl $(cpydir) $(cpylib)}
 - CALL COBOL6 SYSIN($(cbllib)($%)) SYSLIN($(objlib)($%))+
 -             SYSLIB($(syslib_cbl)) SYSPRINT($(cbllstlib)($%))+
 -             SYSOPTF($(optlib)(CICS)) PRINTSUCCESS(NO)

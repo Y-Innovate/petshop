@@ -8,7 +8,7 @@ repo (`petshop-frontend`); its built output is copied into `ui/`.
 
 Source is edited on Linux/VS Code, but builds, deploys and the Python
 scripts in `ZMAKE/`, `profile*.sh` run on z/OS USS from the repo root
-(they call `submit`, `zoautil_py`, `/u/ybtks/venv`). You can't build or run
+(they call `submit`, `zoautil_py`, a Python venv). You can't build or run
 the COBOL here, so check changes by reading them carefully. Python syntax
 can be checked with `python3 -m py_compile`.
 
@@ -116,14 +116,19 @@ complete example to copy from.
   updating every cross-file `$ref`.
 - `openapi/LWWAPI_v3.0.1.yml` – the LWW gateway's own management API (reference).
 - `openapi/xlate_*.yaml` – small copybook↔JSON translation examples.
-- `python/merge.py` flattens the two specs into one, but still points at
-  the old names `petshop.yaml` / `petshop_2.yaml`; update before using.
+- `python/merge.py` flattens the two specs into
+  `openapi/petshop_combined_1.1.0.yaml` (not committed); update its file
+  names when the spec version changes.
 
 ## Build & deploy (on z/OS USS, from repo root)
 - `. ./setenv` then `build` – submits `python/build.py` → `ZMAKE/BUILD.zmake`
   target `BUILD_ALL` into `<userid>.PETSHOP.V1.*`. `python python/build.py
   [hlq] <target>` for a specific target. BMS DSECT copybooks are also written
   to `COPY.NOCOMMIT/` (not committed).
+- COBOL compiles also depend on the copybooks the source uses (LWZMAKE
+  REXX function `CPYDEPS`, scans `COPY/`), so changing a copybook
+  recompiles its users. The BMS map copybooks `PETB0x` are not covered:
+  after changing a map, rebuild the `PETC9xx` programs that use it.
 - `python python/deploy.py [DEPLOY_ALL] [t01|dev1|dev2]` – copies to
   `YINCIC.CPSM.<ENV>.PET.*`, BINDs `PETM*` packages, renders DDL and JCL
   with `envs/<env>.yaml`. Note the default target HLQ in `deploy.py` is T01.
@@ -136,14 +141,28 @@ complete example to copy from.
 - `python python/genAll.py -e envs/dev1.yaml -o python/alldata.sql`
   (needs `pyyaml`). This one does run locally.
 
-## API testing (`python/`)
+## LWW scripts and API testing (`python/`)
 - `testAPI.py` (full CRUD walk-through), `testAPI2.py` (quick checks),
-  `processYAML.py` (register a spec with LWW), `uploadui*.py` (upload `ui/`
-  to LWW). They talk to real hosts (`t01.yinhdisv.nl:8081`,
+  `processYAML.py` (register `openapi/petshop_1.1.0.yaml` with LWW, read
+  from the target's `remoteOASDir`), `uploadui.py` (sync `ui/` to the LWW
+  folder `/petshop`). They talk to real hosts (`t01.yinhdisv.nl:8081`,
   `mainframeyin:8091/8092`) – ask before running them.
-- Credentials come from `~/.creds` (JSON for Entra ID client credentials,
-  or a `(user, password)` tuple for the API's `/token`). **Never hardcode
-  or commit credentials**; keep them out of these scripts.
+- All take `[target] [--list] [--config <file>] [--debug]`; `uploadui.py`
+  also `--dry-run` and `--keep`. Targets (host, `auth: password|entra`,
+  `tokenUrl`, `credsFile`, `remoteOASDir`, `headers`, `keep:`) are in the
+  gitignored `python/runtimeTargets.yaml`; see `runtimeTargets.example.yaml`.
+  `runtimeTarget.py` loads them and signs in; it is the same file as in the
+  `lwdeploy` and `ctflww` repos, and so is `MyRequests.py`: keep them in step.
+- `uploadui.py` deletes files on LWW that aren't in `ui/` (old build assets),
+  except `/petshop/sso_config.json` and the target's `keep:` list. A `.name`
+  file next to `name` overrides the LWW payload (`newFile:`/`newFolder:`);
+  `ui/.index.html` must keep `preventCache: "Y"`, or browsers load deleted
+  assets after a new build.
+- Entra client credentials come from `credsFile` (default `~/.creds`, JSON);
+  passwords are asked for at run time. **Never hardcode or commit
+  credentials**; keep them out of these scripts.
+- `profileUSS.sh`/`profilePDS.sh` use the venv `$PETSHOP_VENV` (default
+  `~/venv`).
 
 ## Workflow
 - Branch `v1` is the working branch; PRs go to `main`.

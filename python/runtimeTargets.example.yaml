@@ -3,7 +3,7 @@
 #   python python/<script>.py [target] [--list] [--config <file>] [--debug]
 # Without a target, "default" is used; --list shows the targets.
 #   processYAML.py  register openapi/petshop_1.1.0.yaml (from remoteOASDir)
-#   uploadui2.py    upload ui/ to /petshop (--dry-run shows what would change,
+#   uploadui.py    upload ui/ to /petshop (--dry-run shows what would change,
 #                   --keep keeps files on LWW that aren't in ui/)
 #   testAPI.py, testAPI2.py  test the petshop API (/petshop/API/v1); with
 #                   auth: password they sign in through the API's own /token
@@ -26,7 +26,7 @@ targets:
     tokenUrl: https://login.microsoftonline.com/<your_entra_tenantid>/oauth2/v2.0/token
     credsFile: ~/.creds            # JSON with client_id, client_secret, scope, grant_type
     remoteOASDir: </path/to/openapi/docs>
-    # Files on LWW that uploadui2.py must never delete, although ui/ doesn't
+    # Files on LWW that uploadui.py must never delete, although ui/ doesn't
     # have them (/petshop/sso_config.json is kept always)
     # keep:
     #   - /petshop/some_local_setting.json

@@ -6,9 +6,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ven
 
 from ruamel.yaml import YAML
 
-BASE_FILE = 'openapi/petshop.yaml'
-OTHER_FILE = 'openapi/petshop_2.yaml'
-OUTPUT_FILE = 'openapi/petshop_combined.yaml'
+BASE_FILE = 'openapi/petshop_1.1.0.yaml'
+OTHER_FILE = 'openapi/petshop_2_1.1.0.yaml'
+OUTPUT_FILE = 'openapi/petshop_combined_1.1.0.yaml'
 
 yaml = YAML()
 yaml.preserve_quotes = True

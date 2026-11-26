@@ -5,6 +5,9 @@
 #   python python/<script>.py [target] [--list] [--config <file>] [--debug]
 # Without a target the config's "default" is used; --list shows the targets.
 #
+# This file is the same in petshop-backend, lwdeploy and ctflww; keep them
+# in step.
+#
 # Usage in a script:
 #   parser = runtimeTarget.argParser("What the script does")
 #   args = parser.parse_args()
@@ -36,27 +39,28 @@ def argParser(description):
     parser.add_argument("-d", "--debug", action="count", default=0, help="print requests and responses")
     return parser
 
-def useTarget(args, pathPrefix):
-    """Loads the target chosen in args (or the default one) and sets Globals
-    for it. Exits for --list, or when the config or target isn't usable."""
-    if not os.path.isfile(args.config):
-        sys.exit(f"Config file {args.config} not found; copy runtimeTargets.example.yaml to it and fill it in")
+def loadTarget(configPath, targetName=None, listTargets=False):
+    """Returns the target targetName (or the config's default) of the config
+    file, with its name in "name". Exits after listing the targets when
+    listTargets is set, and when the config or target isn't usable."""
+    if not os.path.isfile(configPath):
+        sys.exit(f"Config file {configPath} not found; copy runtimeTargets.example.yaml to it and fill it in")
 
-    with open(args.config, "r") as configFile:
+    with open(configPath, "r") as configFile:
         config = yaml.safe_load(configFile) or {}
 
     targets = config.get("targets") or {}
 
-    if args.list:
+    if listTargets:
         for name, t in targets.items():
             marker = " (default)" if name == config.get("default") else ""
             print(f"{name}{marker}: {t.get('host')} [{t.get('auth', 'password')}]")
         sys.exit(0)
 
-    targetName = args.target or config.get("default")
+    targetName = targetName or config.get("default")
 
     if not targetName:
-        sys.exit(f"No target given and no default in {args.config}; choose one of: {', '.join(targets)}")
+        sys.exit(f"No target given and no default in {configPath}; choose one of: {', '.join(targets)}")
 
     if targetName not in targets:
         sys.exit(f"Unknown target '{targetName}'; choose one of: {', '.join(targets)}")
@@ -68,10 +72,18 @@ def useTarget(args, pathPrefix):
 
     target["name"] = targetName
 
+    return target
+
+def useTarget(args, pathPrefix):
+    """Loads the target chosen in args (or the default one) and sets Globals
+    for it. Exits for --list, or when the config or target isn't usable."""
+    target = loadTarget(args.config, args.target, args.list)
+
     Globals.myHost = target["host"].rstrip("/")
     Globals.myBasepath = ""
     Globals.pathPrefix = pathPrefix
     Globals.myDebug = args.debug
+    Globals.myCreds = None
     Globals.myBearer = ""
     Globals.s = requests.sessions.Session()
     # Extra headers sent with every request, e.g. a Cloudflare Access cookie
